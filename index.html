@@ -3,14 +3,26 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Luca — Personal Site</title>
-        <meta name="description" content="Luca's personal website." />
+        <title>Luca Di Mascolo — Astrophysicist</title>
+        <meta name="description" content="Astrophysicist at the Kapteyn Astronomical Institute in Groningen, studying the thermal evolution of cosmic structures with the Sunyaev-Zeldovich effect." />
 
-        <script src="https://cdn.tailwindcss.com"></script>
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://lucadimascolo.github.io/" />
+        <meta property="og:title" content="Luca Di Mascolo — Astrophysicist" />
+        <meta property="og:description" content="Astrophysicist at the Kapteyn Astronomical Institute in Groningen, studying the thermal evolution of cosmic structures with the Sunyaev-Zeldovich effect." />
+        <meta property="og:image" content="https://lucadimascolo.github.io/assets/img/preview.png" />
+        <meta name="twitter:card" content="summary_large_image" />
+
+        <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml" />
+        <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png" />
+
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/jpswalsh/academicons@1/css/academicons.min.css" />
         <link rel="stylesheet" href="assets/css/transitions.css" />
         <link rel="stylesheet" href="assets/css/custom.css" />
+
+        <!-- After adding or changing Tailwind classes, regenerate with:
+             npx tailwindcss@3.4.17 --content index.html,survey.html --minify -o assets/css/tailwind.css -->
+        <link rel="stylesheet" href="assets/css/tailwind.css" />
     </head>
 
     <body class="bg-neutral-900 text-neutral-100">
@@ -39,13 +51,13 @@
 
         <main class="page-content relative z-10 min-h-dvh flex items-center justify-center">
             <div class="max-w-xl px-4 py-20">
-                <h1 class="mt-16 text-6xl tracking-tight md:text-6xl text-neutral-200">
+                <h1 class="mt-16 text-6xl tracking-tight text-neutral-200">
                     Ciao, this is Luca<span style="color: var(--highlight)">.</span>
                 </h1>
-                <p class="mt-6 max-w-2xl text-lg font-light font-mono text-neutral-200 text-justify">
+                <p class="mt-6 max-w-2xl text-lg font-light font-mono text-neutral-200 sm:text-justify">
                     Astrophysicist, I use microwaves to <span style="text-decoration: line-through;">cook</span> study the thermal evolution of cosmic structures.
                 </p>
-                <p class="mt-6 max-w-2xl text-lg font-light font-mono text-neutral-200 text-justify">
+                <p class="mt-6 max-w-2xl text-lg font-light font-mono text-neutral-200 sm:text-justify">
                     You can find me at the Kapteyn Astronomical Institute in Groningen, or in some conference asking "<em>what about the SZ?</em>"
                 </p>
                 <ul class="mt-6 flex flex-wrap items-center gap-4">
@@ -60,8 +72,12 @@
                         </a>
                     </li>
                     <li>
-                        <a href="https://ui.adsabs.harvard.edu/search/p_=0&q=orcid%3A0000-0003-3586-4485" aria-label="Publications on ADS" target="_blank" rel="noreferrer" class="link-icon">
-                            <i class="ai ai-ads"></i>
+                        <a href="https://scixplorer.org/search?q=orcid%3A0000-0003-3586-4485" aria-label="Publications on SciX" target="_blank" rel="noreferrer" class="link-icon">
+                            <svg viewBox="0 0 61.6 61.6" fill="currentColor" class="inline-block w-[1em] h-[1em] align-[-0.125em]">
+                                <path d="M22.079 6.245a4.606 4.606 0 00-3.278-1.362 4.604 4.604 0 00-3.277 1.362c-.838.844-1.358 2.015-1.358 3.313s.52 2.47 1.358 3.313a4.604 4.604 0 003.277 1.362 4.606 4.606 0 003.278-1.362c.838-.843 1.357-2.015 1.357-3.313s-.519-2.469-1.357-3.313" />
+                                <path d="M6.305 60.432a3.693 3.693 0 11-5.226-5.217l8.469-8.46a3.691 3.691 0 013.566-.959l2.537-2.536a26.258 26.258 0 01-6-12.55 25.992 25.992 0 01.194-10.172 2.832 2.832 0 115.537 1.196 20.37 20.37 0 00-.172 7.979 20.627 20.627 0 005.556 10.772 1.898 1.898 0 01.278.278 20.34 20.34 0 002.636 2.19 20.361 20.361 0 007.3 3.183c2.724.599 5.425.63 7.979.173a20.606 20.606 0 007.467-2.93 20.512 20.512 0 005.773-5.54 20.364 20.364 0 003.183-7.299 20.39 20.39 0 00.172-7.979 20.622 20.622 0 00-8.469-13.24 20.356 20.356 0 00-7.299-3.183 20.529 20.529 0 00-4.42-.49 20.344 20.344 0 00-4.399.486A2.823 2.823 0 1129.749.62 25.848 25.848 0 0135.364 0a26.089 26.089 0 015.616.6 26.055 26.055 0 019.337 4.091 26.21 26.21 0 017.068 7.367 26.222 26.222 0 013.727 9.505c.59 3.297.559 6.742-.194 10.172a26.055 26.055 0 01-4.091 9.337 26.205 26.205 0 01-7.367 7.067 26.244 26.244 0 01-9.504 3.728c-3.297.591-6.742.56-10.172-.194a26.055 26.055 0 01-11.524-5.799l-2.531 2.53a3.69 3.69 0 01-.953 3.567l-8.471 8.461z" />
+                                <circle cx="35.4" cy="26.1" r="14.5" />
+                            </svg>
                         </a>
                     </li>
                     <li>
