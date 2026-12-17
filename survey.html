@@ -38,6 +38,7 @@
             .grid-table th,
             .grid-table td {
                 width: 56px;
+                padding: 0;
             }
             .grid-table tr.header-row {
                 height: 130px;
@@ -71,14 +72,7 @@
                 transform-origin: bottom left;
             }
             .row-labels {
-                /* Always normal flow, never absolutely positioned off the left edge.
-                   Content hanging outside a scrollable container's flow via negative
-                   offset is unreachable by scrolling on most browsers — desktop
-                   included, not just mobile — whenever the container is narrower
-                   than the content (a smaller window, browser zoom, etc.). A matching
-                   .row-labels-spacer on the far right keeps the row symmetric so the
-                   table itself stays centered without needing any of that.
-                   The table's border-spacing (4px) inserts a gap above the first row
+                /* The table's border-spacing (4px) inserts a gap above the first row
                    too, so the label column needs the same offset and inter-row gap
                    to line up. */
                 flex-shrink: 0;
@@ -90,9 +84,9 @@
                 gap: 4px;
             }
             .row-labels-spacer {
-                /* Must match .row-labels' total rendered width (160px + 12px padding). */
+                /* Must match .row-labels' width (its padding is included). */
                 flex-shrink: 0;
-                width: 172px;
+                width: 160px;
             }
             .row-labels .label-slot {
                 height: 68px;
@@ -287,8 +281,10 @@
                     The percentage gives a quantitative answer to "how relevant is this facility?"
                 </p>
 
-                <div class="mt-4 overflow-x-auto flex justify-center">
-                    <div class="relative flex items-start">
+                <div class="mt-4 overflow-x-auto flex">
+                    <!-- Centered with auto margins: justify-center would push the row labels
+                         past the left edge on narrow screens, where scrolling can't reach. -->
+                    <div class="relative flex items-start mx-auto">
                         <div class="row-labels" id="row-labels"></div>
                         <div class="relative">
                             <table class="grid-table" id="grid-table"></table>
@@ -302,9 +298,7 @@
                             </div>
                         </div>
                         <!-- Invisible, same width as .row-labels, so this row is symmetric and
-                             the table (not labels+table) ends up centered — without resorting
-                             to absolute/transform positioning for the labels, which is what
-                             made them unreachable by scrolling on some desktop browsers. -->
+                             the table (not labels+table) ends up centered. -->
                         <div class="row-labels-spacer" aria-hidden="true"></div>
                         <div class="row-divider" id="row-divider" aria-hidden="true"></div>
                     </div>
@@ -312,7 +306,7 @@
 
                 <div class="relative mt-10 min-h-10">
                     <div id="vote-extra" class="extra-fade flex items-center justify-center gap-4">
-                        <button id="submit-btn" class="px-4 py-2 text-xs border border-neutral-600 rounded text-neutral-200 hover:border-[var(--highlight)] hover:text-[var(--highlight)] transition-colors duration-200">
+                        <button id="submit-btn" disabled class="disabled:opacity-40 disabled:pointer-events-none px-4 py-2 text-xs border border-neutral-600 rounded text-neutral-200 hover:border-[var(--highlight)] hover:text-[var(--highlight)] transition-colors duration-200">
                             Save my votes
                         </button>
                         <span id="submit-status" class="text-xs text-neutral-500"></span>
@@ -337,7 +331,6 @@
                     <div class="flex items-center gap-4">
                         <button
                             type="submit"
-                            id="suggest-btn"
                             class="px-4 py-2 text-xs border border-neutral-600 rounded text-neutral-200 hover:border-[var(--highlight)] hover:text-[var(--highlight)] transition-colors duration-200"
                         >
                             Submit suggestion
@@ -424,7 +417,6 @@
                 for (const row of rows) {
                     const slot = document.createElement("div");
                     slot.className = "label-slot";
-                    if (row.separator) slot.classList.add("row-separator");
                     slot.textContent = row.label;
                     container.appendChild(slot);
                 }
@@ -432,6 +424,7 @@
 
             // ---------- grid ----------
             const myVotes = {};
+            const touchedCells = new Set();
             const cellEls = {};
             const pctEls = {};
             const aggregateCache = {};
@@ -521,11 +514,12 @@
             // would just snap to the new value with no transition at all.
             const PCT_SWAP_MS = 250;
             function updatePctLabel(pctEl, text, visible) {
+                clearTimeout(pctEl.swapTimer);
                 const changingValue = pctEl.textContent !== text && text !== "";
                 const wasVisible = pctEl.dataset.visible === "1";
                 if (changingValue && wasVisible && visible) {
                     pctEl.style.opacity = "0";
-                    setTimeout(() => {
+                    pctEl.swapTimer = setTimeout(() => {
                         pctEl.textContent = text;
                         pctEl.style.opacity = "1";
                     }, PCT_SWAP_MS);
@@ -548,14 +542,14 @@
                     el.style.borderColor = "transparent";
                     const agg = aggregateCache[key];
                     if (agg) {
-                        if (showWinner) {
+                        if (showWinner && agg.mode !== null) {
                             el.style.backgroundColor = STATE_COLOR[agg.mode];
                             const modePct = Math.round((agg.mode / 2) * 100);
                             el.title = `${STATE_LABEL[agg.mode]} wins ${agg.winnerCount}/${agg.n} · avg ${agg.avg.toFixed(2)}`;
                             updatePctLabel(pctEl, `${modePct}%`, showValues);
                         } else {
                             el.style.backgroundColor = scoreToColor(agg.avg);
-                            el.title = `${agg.pct}% relevant · avg ${agg.avg.toFixed(2)} · n=${agg.n}`;
+                            el.title = `${showWinner ? "tie · " : ""}${agg.pct}% relevant · avg ${agg.avg.toFixed(2)} · n=${agg.n}`;
                             updatePctLabel(pctEl, `${agg.pct}%`, showValues);
                         }
                     } else {
@@ -594,6 +588,7 @@
                 const idx = STATES.indexOf(myVotes[key]);
                 const next = STATES[(idx + 1) % STATES.length];
                 myVotes[key] = next;
+                touchedCells.add(key);
                 applyCellDisplay(key);
                 document.getElementById("submit-status").textContent = "Unsaved changes";
             }
@@ -620,8 +615,9 @@
                 const stateCounts = {};
                 let totalResponses = 0;
                 for (const cells of allVotes) {
-                    totalResponses += 1;
-                    for (const [key, value] of Object.entries(cells || {})) {
+                    const entries = Object.entries(cells || {});
+                    if (entries.length > 0) totalResponses += 1;
+                    for (const [key, value] of entries) {
                         sums[key] = (sums[key] || 0) + value;
                         counts[key] = (counts[key] || 0) + 1;
                         if (!stateCounts[key]) stateCounts[key] = { 0: 0, 1: 0, 2: 0 };
@@ -638,11 +634,10 @@
                             const avg = sums[key] / n;
                             const pct = Math.round((avg / 2) * 100);
                             const sc = stateCounts[key];
-                            let mode = 0;
-                            for (const v of [0, 1, 2]) {
-                                if (sc[v] > sc[mode]) mode = v;
-                            }
-                            aggregateCache[key] = { avg, pct, n, mode, winnerCount: sc[mode] };
+                            const winnerCount = Math.max(sc[0], sc[1], sc[2]);
+                            const winners = [0, 1, 2].filter((v) => sc[v] === winnerCount);
+                            const mode = winners.length === 1 ? winners[0] : null; // null: tie
+                            aggregateCache[key] = { avg, pct, n, mode, winnerCount };
                         }
                     }
                 }
@@ -721,124 +716,120 @@
             tabResultsBtn.addEventListener("click", () => selectTab("results"));
             selectTab("vote");
 
-            if (firebaseConfig.apiKey === "REPLACE_ME") {
-                showBanner(
-                    "Firebase isn't configured yet — votes won't be saved or synced until firebaseConfig is filled in."
-                );
-            } else {
-                const app = initializeApp(firebaseConfig);
-                const db = getFirestore(app);
+            const app = initializeApp(firebaseConfig);
+            const db = getFirestore(app);
 
-                const VOTE_ID_KEY = "facilitySurveyVoteId";
-                let voteId = localStorage.getItem(VOTE_ID_KEY);
-                if (!voteId) {
-                    voteId = crypto.randomUUID();
-                    localStorage.setItem(VOTE_ID_KEY, voteId);
-                }
+            const VOTE_ID_KEY = "facilitySurveyVoteId";
+            let voteId = localStorage.getItem(VOTE_ID_KEY);
+            if (!voteId) {
+                voteId = crypto.randomUUID();
+                localStorage.setItem(VOTE_ID_KEY, voteId);
+            }
 
-                const voteDocRef = doc(db, "votes", voteId);
+            const voteDocRef = doc(db, "votes", voteId);
 
-                getDoc(voteDocRef)
-                    .then((snap) => {
-                        if (snap.exists()) {
-                            const cells = snap.data().cells || {};
-                            for (const [key, value] of Object.entries(cells)) {
-                                myVotes[key] = value;
-                            }
-                            selectTab("results");
+            getDoc(voteDocRef)
+                .then((snap) => {
+                    if (snap.exists()) {
+                        const cells = snap.data().cells || {};
+                        for (const [key, value] of Object.entries(cells)) {
+                            if (!touchedCells.has(key)) myVotes[key] = value;
                         }
-                    })
-                    .catch((err) => {
-                        console.error(err);
-                        showBanner("Couldn't load your previous vote: " + err.message);
-                    });
-
-                onSnapshot(
-                    collection(db, "votes"),
-                    (snapshot) => {
-                        const allVotes = snapshot.docs.map((d) => d.data().cells);
-                        renderAggregate(allVotes);
-                    },
-                    (err) => {
-                        console.error(err);
-                        showBanner("Couldn't load community results: " + err.message);
+                        selectTab(touchedCells.size === 0 ? "results" : currentTab);
                     }
-                );
-
-                document.getElementById("submit-btn").addEventListener("click", async () => {
-                    const submitStatus = document.getElementById("submit-status");
-                    submitStatus.textContent = "Saving…";
-                    try {
-                        const cellsToSave = {};
-                        for (const [key, value] of Object.entries(myVotes)) {
-                            if (value !== null) cellsToSave[key] = value;
-                        }
-                        await setDoc(voteDocRef, { cells: cellsToSave, updatedAt: serverTimestamp() });
-                        submitStatus.textContent = "Saved ✓";
-                        selectTab("results");
-                    } catch (err) {
-                        console.error(err);
-                        submitStatus.textContent = "Failed to save: " + err.message;
-                    }
+                    // Saving replaces the whole stored vote, so only allow it once that vote is loaded
+                    document.getElementById("submit-btn").disabled = false;
+                })
+                .catch((err) => {
+                    console.error(err);
+                    showBanner("Couldn't load your previous vote, so saving is off. Reload the page to try again. " + err.message);
                 });
 
-                // ---------- suggestions ----------
-                const suggestList = document.getElementById("suggest-list");
+            onSnapshot(
+                collection(db, "votes"),
+                (snapshot) => {
+                    const allVotes = snapshot.docs.map((d) => d.data().cells);
+                    renderAggregate(allVotes);
+                },
+                (err) => {
+                    console.error(err);
+                    showBanner("Couldn't load community results: " + err.message);
+                }
+            );
 
-                onSnapshot(
-                    query(collection(db, "suggestions"), orderBy("createdAt", "desc"), limit(50)),
-                    (snapshot) => {
-                        suggestList.innerHTML = "";
-                        if (snapshot.empty) {
-                            const li = document.createElement("li");
-                            li.className = "text-neutral-600";
-                            li.textContent = "No suggestions yet.";
-                            suggestList.appendChild(li);
-                            return;
-                        }
-                        for (const docSnap of snapshot.docs) {
-                            const { name, note } = docSnap.data();
-                            const li = document.createElement("li");
-                            li.className = "border-l-2 border-neutral-700 pl-3";
-                            const nameEl = document.createElement("span");
-                            nameEl.className = "text-neutral-200";
-                            nameEl.textContent = name;
-                            li.appendChild(nameEl);
-                            if (note) {
-                                const noteEl = document.createElement("span");
-                                noteEl.className = "text-neutral-500";
-                                noteEl.textContent = " — " + note;
-                                li.appendChild(noteEl);
-                            }
-                            suggestList.appendChild(li);
-                        }
-                    },
-                    (err) => {
-                        console.error(err);
-                        showBanner("Couldn't load suggestions: " + err.message);
+            document.getElementById("submit-btn").addEventListener("click", async () => {
+                const submitStatus = document.getElementById("submit-status");
+                submitStatus.textContent = "Saving…";
+                try {
+                    const cellsToSave = {};
+                    for (const [key, value] of Object.entries(myVotes)) {
+                        if (value !== null) cellsToSave[key] = value;
                     }
-                );
+                    await setDoc(voteDocRef, { cells: cellsToSave, updatedAt: serverTimestamp() });
+                    submitStatus.textContent = "Saved ✓";
+                    selectTab("results");
+                } catch (err) {
+                    console.error(err);
+                    submitStatus.textContent = "Failed to save: " + err.message;
+                }
+            });
 
-                document.getElementById("suggest-form").addEventListener("submit", async (event) => {
-                    event.preventDefault();
-                    const suggestStatus = document.getElementById("suggest-status");
-                    const nameInput = document.getElementById("suggest-name");
-                    const name = nameInput.value.trim();
-                    if (!name) {
-                        suggestStatus.textContent = "Give it a name first.";
+            // ---------- suggestions ----------
+            const suggestList = document.getElementById("suggest-list");
+
+            onSnapshot(
+                query(collection(db, "suggestions"), orderBy("createdAt", "desc"), limit(50)),
+                (snapshot) => {
+                    suggestList.innerHTML = "";
+                    if (snapshot.empty) {
+                        const li = document.createElement("li");
+                        li.className = "text-neutral-600";
+                        li.textContent = "No suggestions yet.";
+                        suggestList.appendChild(li);
                         return;
                     }
-                    suggestStatus.textContent = "Submitting…";
-                    try {
-                        await addDoc(collection(db, "suggestions"), { name, createdAt: serverTimestamp() });
-                        nameInput.value = "";
-                        suggestStatus.textContent = "Thanks — suggestion submitted ✓";
-                    } catch (err) {
-                        console.error(err);
-                        suggestStatus.textContent = "Failed to submit: " + err.message;
+                    for (const docSnap of snapshot.docs) {
+                        const { name, note } = docSnap.data();
+                        const li = document.createElement("li");
+                        li.className = "border-l-2 border-neutral-700 pl-3";
+                        const nameEl = document.createElement("span");
+                        nameEl.className = "text-neutral-200";
+                        nameEl.textContent = name;
+                        li.appendChild(nameEl);
+                        if (note) {
+                            const noteEl = document.createElement("span");
+                            noteEl.className = "text-neutral-500";
+                            noteEl.textContent = " — " + note;
+                            li.appendChild(noteEl);
+                        }
+                        suggestList.appendChild(li);
                     }
-                });
-            }
+                },
+                (err) => {
+                    console.error(err);
+                    showBanner("Couldn't load suggestions: " + err.message);
+                }
+            );
+
+            document.getElementById("suggest-form").addEventListener("submit", async (event) => {
+                event.preventDefault();
+                const suggestStatus = document.getElementById("suggest-status");
+                const nameInput = document.getElementById("suggest-name");
+                const name = nameInput.value.trim();
+                if (!name) {
+                    suggestStatus.textContent = "Give it a name first.";
+                    return;
+                }
+                suggestStatus.textContent = "Submitting…";
+                try {
+                    await addDoc(collection(db, "suggestions"), { name, createdAt: serverTimestamp() });
+                    nameInput.value = "";
+                    suggestStatus.textContent = "Thanks — suggestion submitted ✓";
+                } catch (err) {
+                    console.error(err);
+                    suggestStatus.textContent = "Failed to submit: " + err.message;
+                }
+            });
         </script>
     </body>
 </html>

@@ -1,11 +1,13 @@
-// Topographic contour background using Simplex noise + Marching squares
+// Dotted topographic contour background using Simplex noise + Marching squares
 (function () {
     const canvas = document.getElementById('contours');
     const ctx = canvas.getContext('2d');
 
     const CELL = 7;
     const LEVELS = 40;
-    const LINE_COLOR = 'rgba(255, 255, 255, 0.03)';
+    const DOT_COLOR = 'rgba(255, 255, 255, 0.2)';
+    const DOT_RADIUS = 1;
+    const DOT_SPACING = 7;
     const BG_COLOR = '#171717';
     const Z_SPEED = 0.0000015;
     const FRAME_INTERVAL = 80; // ~12 fps
@@ -65,10 +67,12 @@
 
     // --- Resize ---
     function resize() {
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
-        cols = Math.ceil(canvas.width / CELL) + 1;
-        rows = Math.ceil(canvas.height / CELL) + 1;
+        const dpr = window.devicePixelRatio;
+        canvas.width = window.innerWidth * dpr;
+        canvas.height = window.innerHeight * dpr;
+        ctx.scale(dpr, dpr);
+        cols = Math.ceil(window.innerWidth / CELL) + 1;
+        rows = Math.ceil(window.innerHeight / CELL) + 1;
     }
 
     // --- Build noise field ---
@@ -85,71 +89,142 @@
     }
 
     // --- Marching squares ---
-    function lerp(a, b, t) { return a + (b - a) * t; }
+    // Cell edges (0 top, 1 right, 2 bottom, 3 left) joined by the contour, in pairs,
+    // indexed by which corners are above the threshold (tl 8, tr 4, br 2, bl 1)
+    const SEGMENTS = [
+        [], [2,3], [1,2], [1,3], [0,1], [0,3,1,2], [0,2], [0,3],
+        [3,0], [2,0], [3,2,0,1], [1,0], [3,1], [1,2], [2,3], []
+    ];
+
+    // Map each crossed grid edge to the crossed edges it connects to.
+    // Edge 2n runs right from grid node n, edge 2n+1 runs down from it.
+    function linkEdges(field, threshold) {
+        const links = new Map();
+        const link = (a, b) => links.has(a) ? links.get(a).push(b) : links.set(a, [b]);
+        for (let r = 0; r < rows - 1; r++) {
+            for (let c = 0; c < cols - 1; c++) {
+                const n = r * cols + c;
+                const idx =
+                    (field[n] >= threshold ? 8 : 0) |
+                    (field[n + 1] >= threshold ? 4 : 0) |
+                    (field[n + cols + 1] >= threshold ? 2 : 0) |
+                    (field[n + cols] >= threshold ? 1 : 0);
+                if (idx === 0 || idx === 15) continue;
+
+                const edges = [2 * n, 2 * n + 3, 2 * (n + cols), 2 * n + 1];
+                const seg = SEGMENTS[idx];
+                for (let s = 0; s < seg.length; s += 2) {
+                    link(edges[seg[s]], edges[seg[s + 1]]);
+                    link(edges[seg[s + 1]], edges[seg[s]]);
+                }
+            }
+        }
+        return links;
+    }
+
+    // Join the linked edges into continuous lines, so dots can be evenly spaced along them
+    function traceLines(field, threshold) {
+        const links = linkEdges(field, threshold);
+        const lines = [];
+
+        function point(edge) {
+            const n = edge >> 1, down = edge & 1;
+            const t = (threshold - field[n]) / (field[n + (down ? cols : 1)] - field[n]);
+            const c = n % cols, r = (n - c) / cols;
+            return down ? [c * CELL, (r + t) * CELL] : [(c + t) * CELL, r * CELL];
+        }
+
+        function trace(edge, closed) {
+            const points = [];
+            while (edge !== undefined) {
+                points.push(point(edge));
+                const next = links.get(edge);
+                links.delete(edge);
+                edge = next.find(e => links.has(e));
+            }
+            if (closed) points.push(points[0]);
+            lines.push({ points, closed });
+        }
+
+        // Lines ending at the canvas border first; whatever is left is a closed loop
+        for (const [edge, next] of links) if (next.length === 1) trace(edge, false);
+        for (const edge of links.keys()) trace(edge, true);
+        return lines;
+    }
+
+    // --- Dots ---
+    const dots = []; // per level: dots of the last frame, grouped by grid cell
+
+    // Keep last frame's dots, adding or dropping some where the line stretched or shrank.
+    // Laying them out afresh each frame would make whole lines of dots jump.
+    function spaceDots(old, length, closed) {
+        const first = closed ? (old[0] || 0) : -DOT_SPACING / 2;
+        const end = closed ? first + length : length + DOT_SPACING / 2;
+        const spaced = [first];
+        for (const s of [...old, end]) {
+            const prev = spaced[spaced.length - 1], gap = s - prev;
+            if (gap < 0.6 * DOT_SPACING) continue;
+            const n = Math.round(gap / DOT_SPACING);
+            for (let k = 1; k < n; k++) spaced.push(prev + gap * k / n);
+            spaced.push(s);
+        }
+        // The last entry is the end of the line, unless a dot too close to it took its place
+        spaced[spaced.length - 1] = end;
+
+        // Nudge each dot towards the middle of its neighbours to even out the gaps
+        const result = closed ? [first % length] : [];
+        for (let i = 1; i < spaced.length - 1; i++) {
+            const s = spaced[i] + 0.05 * (spaced[i - 1] + spaced[i + 1] - 2 * spaced[i]);
+            result.push(closed ? s % length : s);
+        }
+        return result.sort((a, b) => a - b);
+    }
+
+    function drawLine({ points, closed }, oldDots, newDots) {
+        const segments = [];
+        const old = []; // last frame's dots, as distances along this line
+        let length = 0;
+        for (let i = 1; i < points.length; i++) {
+            const [x, y] = points[i - 1];
+            const dx = points[i][0] - x, dy = points[i][1] - y;
+            const len = Math.hypot(dx, dy);
+            if (len === 0) continue;
+            const ux = dx / len, uy = dy / len;
+            const cell = Math.floor((y + dy / 2) / CELL) * cols + Math.floor((x + dx / 2) / CELL);
+            for (const [px, py] of oldDots.get(cell) || []) {
+                const along = (px - x) * ux + (py - y) * uy;
+                old.push(length + Math.min(Math.max(along, 0), len));
+            }
+            segments.push({ x, y, ux, uy, cell, start: length, end: length + len });
+            length += len;
+        }
+        if (length === 0) return;
+        old.sort((a, b) => a - b);
+
+        let i = 0;
+        for (const s of spaceDots(old, length, closed)) {
+            while (i < segments.length - 1 && s > segments[i].end) i++;
+            const seg = segments[i];
+            const x = seg.x + (s - seg.start) * seg.ux;
+            const y = seg.y + (s - seg.start) * seg.uy;
+            ctx.moveTo(x + DOT_RADIUS, y);
+            ctx.arc(x, y, DOT_RADIUS, 0, 2 * Math.PI);
+            if (!newDots.has(seg.cell)) newDots.set(seg.cell, []);
+            newDots.get(seg.cell).push([x, y]);
+        }
+    }
 
     function drawContours(field) {
         ctx.fillStyle = BG_COLOR;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = LINE_COLOR;
-        ctx.lineWidth = 1;
+        ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+        ctx.fillStyle = DOT_COLOR;
 
         for (let lvl = 1; lvl < LEVELS; lvl++) {
-            const threshold = lvl / LEVELS;
+            const oldDots = dots[lvl] || new Map();
+            dots[lvl] = new Map();
             ctx.beginPath();
-
-            for (let r = 0; r < rows - 1; r++) {
-                for (let c = 0; c < cols - 1; c++) {
-                    const tl = field[r * cols + c];
-                    const tr = field[r * cols + c + 1];
-                    const br = field[(r + 1) * cols + c + 1];
-                    const bl = field[(r + 1) * cols + c];
-
-                    const idx =
-                        (tl >= threshold ? 8 : 0) |
-                        (tr >= threshold ? 4 : 0) |
-                        (br >= threshold ? 2 : 0) |
-                        (bl >= threshold ? 1 : 0);
-
-                    if (idx === 0 || idx === 15) continue;
-
-                    const x = c * CELL, y = r * CELL;
-
-                    // Interpolated edge midpoints
-                    const tT = (threshold - tl) / (tr - tl);
-                    const tR = (threshold - tr) / (br - tr);
-                    const tB = (threshold - bl) / (br - bl);
-                    const tL = (threshold - tl) / (bl - tl);
-
-                    const top = [lerp(x, x + CELL, tT), y];
-                    const right = [x + CELL, lerp(y, y + CELL, tR)];
-                    const bottom = [lerp(x, x + CELL, tB), y + CELL];
-                    const left = [x, lerp(y, y + CELL, tL)];
-
-                    const segments = [];
-                    switch (idx) {
-                        case  1: segments.push(bottom, left); break;
-                        case  2: segments.push(right, bottom); break;
-                        case  3: segments.push(right, left); break;
-                        case  4: segments.push(top, right); break;
-                        case  5: segments.push(top, left); segments.push(right, bottom); break;
-                        case  6: segments.push(top, bottom); break;
-                        case  7: segments.push(top, left); break;
-                        case  8: segments.push(left, top); break;
-                        case  9: segments.push(bottom, top); break;
-                        case 10: segments.push(left, bottom); segments.push(top, right); break;
-                        case 11: segments.push(right, top); break;
-                        case 12: segments.push(left, right); break;
-                        case 13: segments.push(right, bottom); break;
-                        case 14: segments.push(bottom, left); break;
-                    }
-
-                    for (let s = 0; s < segments.length; s += 2) {
-                        ctx.moveTo(segments[s][0], segments[s][1]);
-                        ctx.lineTo(segments[s + 1][0], segments[s + 1][1]);
-                    }
-                }
-            }
-            ctx.stroke();
+            for (const line of traceLines(field, lvl / LEVELS)) drawLine(line, oldDots, dots[lvl]);
+            ctx.fill();
         }
     }
 
@@ -159,12 +234,15 @@
         if (now - lastFrame < FRAME_INTERVAL) return;
         lastFrame = now;
         zOff += Z_SPEED * FRAME_INTERVAL;
-        const field = buildField(zOff);
-        drawContours(field);
+        drawContours(buildField(zOff));
     }
 
     // --- Init ---
     resize();
-    window.addEventListener('resize', resize);
-    requestAnimationFrame(animate);
+    drawContours(buildField(zOff));
+    window.addEventListener('resize', () => {
+        resize();
+        drawContours(buildField(zOff));
+    });
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) requestAnimationFrame(animate);
 })();
